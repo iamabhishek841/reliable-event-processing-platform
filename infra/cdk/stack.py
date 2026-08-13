@@ -49,12 +49,14 @@ class ReliableEventProcessingStack(Stack):
             self,
             "DeadLetterQueue",
             encryption=sqs.QueueEncryption.SQS_MANAGED,
+            enforce_ssl=True,
             retention_period=Duration.days(14),
         )
         queue = sqs.Queue(
             self,
             "ProcessingQueue",
             encryption=sqs.QueueEncryption.SQS_MANAGED,
+            enforce_ssl=True,
             visibility_timeout=Duration.minutes(6),
             retention_period=Duration.days(4),
             dead_letter_queue=sqs.DeadLetterQueue(queue=dlq, max_receive_count=4),
@@ -213,6 +215,7 @@ class ReliableEventProcessingStack(Stack):
             threshold=1,
             evaluation_periods=1,
             comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
         )
         failure_alarm = cloudwatch.Alarm(
             self,
@@ -220,6 +223,7 @@ class ReliableEventProcessingStack(Stack):
             metric=failure.metric_errors(),
             threshold=1,
             evaluation_periods=2,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
         )
         duration_alarm = cloudwatch.Alarm(
             self,
@@ -227,6 +231,16 @@ class ReliableEventProcessingStack(Stack):
             metric=process.metric_duration(),
             threshold=45000,
             evaluation_periods=3,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+        )
+        queue_age_alarm = cloudwatch.Alarm(
+            self,
+            "QueueAgeAlarm",
+            metric=queue.metric_approximate_age_of_oldest_message(),
+            threshold=300,
+            evaluation_periods=2,
+            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
         )
         dashboard = cloudwatch.Dashboard(self, "OperationsDashboard")
         dashboard.add_widgets(
@@ -248,4 +262,5 @@ class ReliableEventProcessingStack(Stack):
             cloudwatch.AlarmWidget(title="DLQ alarm", alarm=dlq_alarm),
             cloudwatch.AlarmWidget(title="Failure alarm", alarm=failure_alarm),
             cloudwatch.AlarmWidget(title="Duration alarm", alarm=duration_alarm),
+            cloudwatch.AlarmWidget(title="Queue age alarm", alarm=queue_age_alarm),
         )
