@@ -1,0 +1,57 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "reliable-event-processing-platform"
+version = "0.1.0"
+description = "Fault-tolerant event processing and recovery platform"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+  "boto3>=1.34,<2",
+  "pydantic>=2.8,<3",
+  "typer>=0.12,<1",
+]
+
+[project.optional-dependencies]
+dev = [
+  "aws-cdk-lib>=2.150,<3",
+  "constructs>=10.3,<11",
+  "mypy>=1.11,<2",
+  "pytest>=8.2,<9",
+  "pytest-cov>=5,<7",
+  "ruff>=0.5,<1",
+]
+
+[project.scripts]
+rep = "rep.cli.main:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rep"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["rep", "infra.cdk"]
+
+[tool.coverage.run]
+source = ["rep"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
