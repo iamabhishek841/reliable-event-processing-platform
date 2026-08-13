@@ -22,6 +22,10 @@ Processor = Callable[[OperationalEvent, int], None]
 Sleeper = Callable[[float], None]
 
 
+class DuplicateEventConflict(ValueError):
+    """Raised when an event ID is reused for a different immutable payload."""
+
+
 class EventWorkflow:
     def __init__(
         self,
@@ -50,6 +54,11 @@ class EventWorkflow:
         self.metrics.increment("events_received")
         record = ProcessingRecord(event_id=event.event_id, correlation_id=event.correlation_id)
         if not self.repository.create(record):
+            archived_payload = self.archive.load(event.event_id)
+            if archived_payload is None:
+                raise DuplicateEventConflict("duplicate event has no immutable archive")
+            if archived_payload != raw_payload:
+                raise DuplicateEventConflict("event_id already belongs to a different payload")
             self.metrics.increment("duplicate_events")
             log(
                 self.logger,

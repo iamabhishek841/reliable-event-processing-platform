@@ -36,6 +36,33 @@ def test_state_machine_rejects_illegal_transition(event: OperationalEvent) -> No
 
 
 @pytest.mark.parametrize(
+    "terminal_state",
+    [ProcessingState.SUCCEEDED, ProcessingState.DEAD_LETTERED],
+)
+def test_terminal_states_reject_direct_processing(
+    event: OperationalEvent, terminal_state: ProcessingState
+) -> None:
+    record = ProcessingRecord(event_id=event.event_id, correlation_id=event.correlation_id)
+    if terminal_state == ProcessingState.SUCCEEDED:
+        for state in (
+            ProcessingState.VALIDATED,
+            ProcessingState.QUEUED,
+            ProcessingState.PROCESSING,
+            ProcessingState.SUCCEEDED,
+        ):
+            record.transition(state)
+    else:
+        for state in (
+            ProcessingState.FAILED,
+            ProcessingState.DEAD_LETTERED,
+        ):
+            record.transition(state)
+
+    with pytest.raises(IllegalStateTransition):
+        record.transition(ProcessingState.PROCESSING)
+
+
+@pytest.mark.parametrize(
     ("error", "kind", "retryable"),
     [
         (TransientDependencyError("down"), FailureType.TRANSIENT_DEPENDENCY_FAILURE, True),
