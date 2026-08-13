@@ -52,10 +52,32 @@ def status(event_id: UUID) -> None:
 
 
 @app.command()
-def failures() -> None:
+def failures(json_output: bool = typer.Option(False, "--json")) -> None:
     """List locally recorded failed and dead-lettered events."""
     repository, _, _, _ = _components()
-    for record in repository.failures():
+    records = repository.failures()
+    if json_output:
+        typer.echo(
+            json.dumps(
+                [
+                    {
+                        "event_id": str(record.event_id),
+                        "correlation_id": str(record.correlation_id),
+                        "state": record.state,
+                        "failure_type": (
+                            record.last_failure.failure_type if record.last_failure else None
+                        ),
+                        "attempts": len(record.attempts),
+                        "replay_count": record.replay_count,
+                        "updated_at": record.updated_at.isoformat(),
+                    }
+                    for record in records
+                ],
+                sort_keys=True,
+            )
+        )
+        return
+    for record in records:
         failure = record.last_failure.failure_type if record.last_failure else "unknown"
         typer.echo(
             f"{record.event_id} {record.state} {failure} correlation={record.correlation_id}"
@@ -90,6 +112,7 @@ def health() -> None:
             {
                 "status": "ok",
                 "failures": len(repository.failures()),
+                "pending": queue.pending_count(),
                 "dead_letters": len(queue.dead_letters()),
             },
             sort_keys=True,
