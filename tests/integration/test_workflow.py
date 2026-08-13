@@ -3,10 +3,10 @@ from pathlib import Path
 import pytest
 
 from rep.application.retry import RetryPolicy
-from rep.application.workflow import EventWorkflow
+from rep.application.workflow import DuplicateEventConflict, EventWorkflow
 from rep.domain.events import OperationalEvent
 from rep.domain.failures import PermanentProcessingError, TransientDependencyError
-from rep.domain.state import ProcessingState
+from rep.domain.state import ProcessingRecord, ProcessingState
 from rep.infrastructure.local import (
     FileArchiveStore,
     FileEventRepository,
@@ -58,6 +58,37 @@ def test_success_archive_and_duplicate(tmp_path: Path, event: OperationalEvent) 
     assert archive.load(event.event_id) == raw
     assert metrics.snapshot()["duplicate_events"] == 1
     assert repository.get(event.event_id).state == ProcessingState.SUCCEEDED  # type: ignore[union-attr]
+
+
+def test_duplicate_event_id_rejects_changed_payload(
+    tmp_path: Path, event: OperationalEvent
+) -> None:
+    workflow, repository, archive, queue, metrics, _ = components(
+        tmp_path, lambda _e, _n: None
+    )
+    workflow.ingest(event.model_dump_json())
+    conflicting = event.model_copy(update={"payload": {"status": "compromised"}})
+
+    with pytest.raises(DuplicateEventConflict, match="different payload"):
+        workflow.ingest(conflicting.model_dump_json())
+
+    assert archive.load(event.event_id) == event.model_dump_json()
+    assert repository.get(event.event_id).state == ProcessingState.QUEUED  # type: ignore[union-attr]
+    assert len(queue.messages) == 1
+    assert "duplicate_events" not in metrics.snapshot()
+
+
+def test_duplicate_without_archive_is_rejected(tmp_path: Path, event: OperationalEvent) -> None:
+    workflow, repository, _, queue, metrics, _ = components(tmp_path, lambda _e, _n: None)
+    repository.create(
+        ProcessingRecord(event_id=event.event_id, correlation_id=event.correlation_id)
+    )
+
+    with pytest.raises(DuplicateEventConflict, match="no immutable archive"):
+        workflow.ingest(event.model_dump_json())
+
+    assert len(queue.messages) == 0
+    assert "duplicate_events" not in metrics.snapshot()
 
 
 def test_transient_failure_retries_then_succeeds(tmp_path: Path, event: OperationalEvent) -> None:
