@@ -45,5 +45,37 @@ def test_queue_dlq_and_archive_security() -> None:
 
 def test_alarms_and_dashboard_exist() -> None:
     result = template()
-    result.resource_count_is("AWS::CloudWatch::Alarm", 3)
+    result.resource_count_is("AWS::CloudWatch::Alarm", 4)
     result.resource_count_is("AWS::CloudWatch::Dashboard", 1)
+    result.has_resource_properties(
+        "AWS::CloudWatch::Alarm",
+        {
+            "MetricName": "ApproximateAgeOfOldestMessage",
+            "Threshold": 300,
+            "EvaluationPeriods": 2,
+            "TreatMissingData": "notBreaching",
+        },
+    )
+
+
+def test_queues_require_tls() -> None:
+    result = template()
+    result.resource_count_is("AWS::SQS::QueuePolicy", 2)
+    result.has_resource_properties(
+        "AWS::SQS::QueuePolicy",
+        {
+            "PolicyDocument": {
+                "Statement": Match.array_with(
+                    [
+                        Match.object_like(
+                            {
+                                "Effect": "Deny",
+                                "Action": "sqs:*",
+                                "Condition": {"Bool": {"aws:SecureTransport": "false"}},
+                            }
+                        )
+                    ]
+                )
+            }
+        },
+    )
