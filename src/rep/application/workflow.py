@@ -74,6 +74,14 @@ class EventWorkflow:
         record.transition(ProcessingState.QUEUED)
         self.repository.save(record)
         self.queue.send(event)
+        log(
+            self.logger,
+            logging.INFO,
+            "event queued",
+            event_id=event.event_id,
+            correlation_id=event.correlation_id,
+            event_type=event.event_type,
+        )
         return event, False
 
     def process_next(self) -> ProcessingRecord | None:
@@ -118,7 +126,18 @@ class EventWorkflow:
                     record.transition(ProcessingState.RETRYING)
                     self.metrics.increment("retry_attempts")
                     self.repository.save(record)
-                    self.sleeper(self.retry_policy.delay_for(attempt_number))
+                    delay = self.retry_policy.delay_for(attempt_number)
+                    log(
+                        self.logger,
+                        logging.WARNING,
+                        "event processing retry scheduled",
+                        event_id=event.event_id,
+                        correlation_id=event.correlation_id,
+                        attempt=attempt_number,
+                        failure_type=failure_type,
+                        delay_seconds=delay,
+                    )
+                    self.sleeper(delay)
                     continue
                 record.transition(ProcessingState.FAILED)
                 if retryable:
@@ -130,6 +149,15 @@ class EventWorkflow:
                 self.metrics.increment("dead_lettered_events")
                 self.publisher.publish(
                     "event.dead_lettered", event, {"failure_type": record.last_failure.failure_type}
+                )
+                log(
+                    self.logger,
+                    logging.ERROR,
+                    "event dead-lettered",
+                    event_id=event.event_id,
+                    correlation_id=event.correlation_id,
+                    attempt=attempt_number,
+                    failure_type=record.last_failure.failure_type,
                 )
                 self.repository.save(record)
                 return record
@@ -148,6 +176,15 @@ class EventWorkflow:
                 self.metrics.increment("replay_success")
             self.metrics.observe("processing_latency", (time.perf_counter() - started) * 1000)
             self.publisher.publish("processing.succeeded", event, {})
+            log(
+                self.logger,
+                logging.INFO,
+                "event processing succeeded",
+                event_id=event.event_id,
+                correlation_id=event.correlation_id,
+                attempt=attempt_number,
+                replay=is_replay,
+            )
             self.repository.save(record)
             return record
         raise AssertionError("retry loop must terminate")

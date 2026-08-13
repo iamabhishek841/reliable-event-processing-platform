@@ -117,6 +117,9 @@ class FileEventQueue:
             for path in sorted(self.dead.glob("*.json"))
         ]
 
+    def pending_count(self) -> int:
+        return sum(1 for _ in self.pending.glob("*.json"))
+
 
 class InMemoryMetrics:
     def __init__(self) -> None:
